@@ -1640,3 +1640,48 @@ SET    MaNhanVienGiao = CASE WHEN MaDonHang % 2 = 0 THEN 31 ELSE 32 END
 WHERE  TrangThaiDonHang IN ('DANG_GIAO', 'DA_GIAO')
   AND  MaNhanVienGiao IS NULL;
 GO
+
+USE master;
+GO
+
+IF DB_ID(N'QLCuaHangDienMay') IS NULL
+BEGIN
+    RAISERROR(N'Database QLCuaHangDienMay does not exist.', 16, 1);
+    RETURN;
+END;
+
+ALTER DATABASE QLCuaHangDienMay
+SET MULTI_USER WITH ROLLBACK IMMEDIATE;
+GO
+
+USE QLCuaHangDienMay;
+GO
+
+DECLARE @ThemCotBaoHanhMoRong BIT = 0;
+
+IF COL_LENGTH(N'dbo.SanPham', N'ThoiGianBaoHanhMoRong') IS NULL
+BEGIN
+    ALTER TABLE dbo.SanPham
+    ADD ThoiGianBaoHanhMoRong INT
+        CONSTRAINT DF_SanPham_BaoHanhMoRong DEFAULT 0 NOT NULL
+        CONSTRAINT CK_SanPham_BaoHanhMoRong
+        CHECK (ThoiGianBaoHanhMoRong >= 0);
+
+    SET @ThemCotBaoHanhMoRong = 1;
+END;
+
+IF @ThemCotBaoHanhMoRong = 1
+BEGIN
+    UPDATE dbo.SanPham
+    SET ThoiGianBaoHanhMoRong = 12
+    WHERE MaDanhMuc IN (3, 4, 5, 6, 7);
+END;
+GO
+
+SELECT name, state_desc, user_access_desc
+FROM master.sys.databases
+WHERE name = N'QLCuaHangDienMay';
+
+SELECT COL_LENGTH(
+    N'dbo.SanPham', N'ThoiGianBaoHanhMoRong'
+) AS WarrantyColumnExists;
