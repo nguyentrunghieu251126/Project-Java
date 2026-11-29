@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kiểm thử mua hàng và tồn kho</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" th:href="@{/css/style-KiemKho/kiem-thu-kho.css}">
+</head>
+<body>
+<main class="container py-4 py-lg-5">
+    <header class="mb-4">
+        <h1 class="h2 mb-2">Kiểm thử mua hàng</h1>
+        <p class="text-secondary mb-0">
+            Thao tác mua hàng ở đây sẽ trừ trực tiếp số lượng của sản phẩm trong hệ thống.
+        </p>
+    </header>
+
+    <div class="kiem-thu-kho"
+         th:attr="data-ton-kho-url=@{/kiem-thu-kho/ton-kho},data-mua-url=@{/kiem-thu-kho/mua},data-socket-command-url=@{/kiem-thu-kho/socket/lenh},data-socket-purchase-url=@{/kiem-thu-kho/socket/mua},data-socket-port=${socketPort},data-csrf-token=${_csrf != null ? _csrf.token : ''}">
+        <section class="the-kho">
+            <div class="d-flex flex-column flex-md-row align-items-md-end gap-3">
+                <div class="kiem-thu-san-pham-chon flex-grow-1">
+                    <div class="kiem-thu-anh-wrap" aria-hidden="true">
+                        <img id="anhSanPhamDemo" alt="" hidden>
+                        <i class="bi bi-image" id="anhSanPhamTrong"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <label class="form-label fw-semibold" for="sanPhamDemo">Sản phẩm cần kiểm tra</label>
+                        <select class="form-select" id="sanPhamDemo" th:disabled="${#lists.isEmpty(danhSachSanPham)}">
+                            <option th:each="sp : ${danhSachSanPham}" th:value="${sp.maSanPham}"
+                                    th:text="|${sp.tenSanPham} (mã ${sp.maSanPham})|"
+                                    th:data-anh="${sp.hinhAnh != null} ? @{${sp.hinhAnh}} : ''"></option>
+                        </select>
+                    </div>
+                </div>
+                <button class="btn btn-outline-primary text-nowrap" type="button" id="lamMoiTonKho"
+                        th:disabled="${#lists.isEmpty(danhSachSanPham)}">
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Làm mới số lượng kho
+                </button>
+            </div>
+
+            <div class="kiem-thu-ton-kho mt-4" role="status" aria-live="polite">
+                <span>Kiểm tra tồn kho</span>
+                <strong id="tonKhoThucTe">Chưa tải số lượng</strong>
+                <small>Tồn kho thực tế trong hệ thống</small>
+            </div>
+
+            <div class="d-flex flex-column flex-sm-row flex-wrap gap-2 mt-4">
+                <button class="btn btn-primary" type="button" id="muaMotSanPham"
+                        th:disabled="${#lists.isEmpty(danhSachSanPham)}">
+                    <i class="bi bi-cart-check" aria-hidden="true"></i> Đặt mua 1 sản phẩm
+                </button>
+                <span class="align-self-center text-secondary" id="trangThaiTacVu" role="status" aria-live="polite"></span>
+            </div>
+
+            <p class="text-secondary mt-3 mb-0" th:if="${#lists.isEmpty(danhSachSanPham)}">
+                Hiện không có sản phẩm đang kinh doanh để kiểm tra.
+            </p>
+        </section>
+
+        <section class="socket-demo the-kho mt-4" aria-label="Điều khiển socket server">
+            <div class="socket-connect-row">
+                <label>Máy chủ
+                    <input class="form-control form-control-sm" value="localhost" readonly>
+                </label>
+                <label>Cổng
+                    <input class="form-control form-control-sm" id="socketPort" readonly th:value="${socketPort}">
+                </label>
+                <button class="btn btn-sm btn-primary" id="ketNoiSocket" type="button">
+                    <i class="bi bi-plug" aria-hidden="true"></i> Kết nối
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" id="ngatKetNoiSocket" type="button" disabled>
+                    Ngắt kết nối (QUIT)
+                </button>
+                <span id="trangThaiSocket" class="socket-status socket-disconnected" role="status" aria-live="polite">
+                    Chưa kết nối
+                </span>
+            </div>
+
+            <div class="socket-quick-commands mt-3">
+                <h2 class="h6">Các lệnh nhanh</h2>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-socket-command="PING">
+                    1. Kiểm tra máy chủ (PING)
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-socket-command="STATS">
+                    2. Thống kê máy chủ (STATS)
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-socket-command="LIST_PRODUCT">
+                    3. Danh sách sản phẩm (LIST_PRODUCT)
+                </button>
+                <label class="socket-low-seat">
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-socket-command="LOW_STOCK">
+                        4. Sản phẩm tồn thấp (LOW_STOCK)
+                    </button>
+                    <span>ngưỡng</span>
+                    <input class="form-control form-control-sm" type="number" id="nguongTonThap"
+                           min="0" max="10000" value="10" aria-label="Ngưỡng tồn thấp">
+                </label>
+            </div>
+
+            <div class="socket-tabs mt-4" role="tablist" aria-label="Kết quả kiểm thử">
+                <button class="socket-tab active" id="tabKetQuaLenh" type="button" role="tab"
+                        aria-selected="true" aria-controls="panelKetQuaLenh">
+                    Kết quả lệnh
+                </button>
+                <button class="socket-tab" id="tabMoPhong" type="button" role="tab"
+                        aria-selected="false" aria-controls="panelMoPhong">
+                    Mô phỏng nhiều khách đặt cùng lúc
+                </button>
+            </div>
+
+            <section class="socket-tab-panel" id="panelKetQuaLenh" role="tabpanel"
+                     aria-labelledby="tabKetQuaLenh">
+                <pre id="ketQuaLenh" class="socket-command-result">Kết quả lệnh sẽ hiển thị tại đây.</pre>
+                <div class="socket-log-heading">
+                    <strong>Nhật ký giao thức (&gt; client gửi, &lt; server trả lời)</strong>
+                    <label>Lịch sử
+                        <input class="form-control form-control-sm" type="number" id="gioiHanNhatKy"
+                               min="1" max="200" value="22" aria-label="Số dòng lịch sử">
+                    </label>
+                </div>
+                <ol class="socket-log" id="nhatKyGiaoThuc" aria-live="polite" aria-relevant="additions">
+                    <li class="terminal-goi-y">Nhấn Kết nối hoặc chọn một lệnh nhanh.</li>
+                </ol>
+            </section>
+
+            <section class="socket-tab-panel" id="panelMoPhong" role="tabpanel"
+                     aria-labelledby="tabMoPhong" hidden>
+                <div class="socket-simulation-controls">
+                    <label>Số khách cùng bấm
+                        <input class="form-control form-control-sm" type="number" id="soKhachMoPhong"
+                               min="1" max="50" value="8">
+                    </label>
+                    <label>Số sản phẩm mỗi khách
+                        <input class="form-control form-control-sm" type="number" id="soLuongMoiKhach"
+                               min="1" max="100" value="4">
+                    </label>
+                    <button class="btn btn-sm btn-warning" type="button" id="chayMoPhong"
+                            th:disabled="${#lists.isEmpty(danhSachSanPham)}">
+                        <i class="bi bi-play-fill" aria-hidden="true"></i> Chạy mô phỏng
+                    </button>
+                </div>
+                <p class="socket-simulation-note">
+                    Mỗi khách tạo một kết nối socket riêng. Giao dịch mua thành công sẽ trừ tồn kho thật.
+                    Tối đa 50 khách mỗi lần chạy.
+                </p>
+                <p id="ketQuaMoPhong" class="socket-simulation-summary" role="status" aria-live="polite"></p>
+            </section>
+        </section>
+
+        <section class="kiem-thu-terminal mt-4" aria-labelledby="tieuDeTerminal">
+            <div class="kiem-thu-terminal-dau">
+                <h2 id="tieuDeTerminal"><i class="bi bi-terminal" aria-hidden="true"></i> Luồng xử lý</h2>
+                <span>Mỗi yêu cầu được máy chủ tiếp nhận trên một luồng xử lý</span>
+            </div>
+            <p class="terminal-chu-thich">
+                Khóa trong ứng dụng: <code>ReentrantLock</code> theo <code>MaSanPham</code>.
+                Trên SQL Server, thao tác trừ kho là một câu cập nhật nguyên tử chỉ chạy khi
+                <code>SoLuong &gt;= số lượng cần mua</code>. Vì vậy, nhiều yêu cầu cùng mua được kiểm tra với
+                số lượng thực tế trong cơ sở dữ liệu; nếu kho không đủ, khách sẽ nhận thông báo rõ ràng.
+            </p>
+            <ol id="nhatKyMuaHang" aria-live="polite" aria-relevant="additions">
+                <li class="terminal-goi-y">Chọn sản phẩm rồi bấm một trong các nút mua để bắt đầu.</li>
+            </ol>
+        </section>
+    </div>
+</main>
+<script th:src="@{/js/kiem-thu-kho.js}" defer></script>
+</body>
+</html>

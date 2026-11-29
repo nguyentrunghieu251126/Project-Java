@@ -68,6 +68,11 @@
                   <i class="bi bi-speedometer2" aria-hidden="true"></i> Trang quản trị
                 </a>
               </li>
+              <li class="nav-item" sec:authorize="hasAnyRole('QUAN_TRI','NHAN_VIEN_KHO')">
+                <a class="nav-link admin-link" th:href="@{/kiem-thu-kho}">
+                  <i class="bi bi-box-seam" aria-hidden="true"></i> Kiểm thử kho
+                </a>
+              </li>
               <li class="nav-item" th:if="${#authorization.expression('isAnonymous()')}">
                 <a class="nav-link account-link" th:href="@{/dang-nhap}" title="Đăng nhập" aria-label="Đăng nhập">
                   <i class="bi bi-person-circle"></i>

@@ -3,6 +3,8 @@ package project.dien_may.project_java.service.mang;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import project.dien_may.project_java.entity.SanPham;
+import project.dien_may.project_java.repository.SanPhamRepository;
 import project.dien_may.project_java.service.TonKhoService;
 import project.dien_may.project_java.service.TonKhoKhongDuException;
 
@@ -10,10 +12,14 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
 public class TraCuuKhoServer {
@@ -22,6 +28,10 @@ public class TraCuuKhoServer {
     private final int port;
     private boolean running = false;
     private ServerSocket serverSocket;
+    private final AtomicInteger activeClients = new AtomicInteger();
+
+    @Autowired(required = false)
+    private SanPhamRepository sanPhamRepository;
 
     public TraCuuKhoServer(TonKhoService tonKhoService) {
         this(tonKhoService, resolvePort(System.getProperty("kho.socket.port")));
@@ -58,7 +68,8 @@ public class TraCuuKhoServer {
                 while (running) {
                     Socket clientSocket = serverSocket.accept();
                     System.out.println("[SERVER] Client moi ket noi: " + clientSocket.getRemoteSocketAddress());
-                    new Thread(new ClientHandler(clientSocket, tonKhoService)).start();
+                    new Thread(new ClientHandler(clientSocket, tonKhoService, sanPhamRepository, activeClients),
+                            "socket-worker-" + clientSocket.getPort()).start();
                 }
             } catch (Exception e) {
                 if (running) {
@@ -82,18 +93,26 @@ public class TraCuuKhoServer {
     private static class ClientHandler implements Runnable {
         private final Socket socket;
         private final TonKhoService tonKhoService;
+        private final SanPhamRepository sanPhamRepository;
+        private final AtomicInteger activeClients;
 
-        public ClientHandler(Socket socket, TonKhoService tonKhoService) {
+        public ClientHandler(Socket socket, TonKhoService tonKhoService, SanPhamRepository sanPhamRepository,
+                AtomicInteger activeClients) {
             this.socket = socket;
             this.tonKhoService = tonKhoService;
+            this.sanPhamRepository = sanPhamRepository;
+            this.activeClients = activeClients;
         }
 
         @Override
         public void run() {
             String clientThread = Thread.currentThread().getName();
+            activeClients.incrementAndGet();
             try (
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-                    PrintWriter writer = new PrintWriter(socket.getOutputStream(), true)) {
+                    BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                    PrintWriter writer = new PrintWriter(
+                            new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true)) {
                 writer.println("CHAO MUNG DEN VOI SERVER KHO DIEN MAY");
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -106,7 +125,48 @@ public class TraCuuKhoServer {
                     String[] parts = line.trim().split("\\s+");
                     String command = parts[0].toUpperCase(Locale.ROOT);
                     try {
-                        if ("TRA_CUU".equals(command)) {
+                    if ("PING".equals(command) && parts.length == 1) {
+                        writer.println("OK|PONG|LUONG=" + clientThread);
+                    } else if ("STATS".equals(command) && parts.length == 1) {
+                        List<SanPham> products = sanPhamRepository == null
+                                ? List.of()
+                                : sanPhamRepository.findByDangKinhDoanhTrue();
+                        int totalStock = products.stream().mapToInt(SanPham::getSoLuong).sum();
+                        writer.println("STATS|SAN_PHAM=" + products.size()
+                                + "|TONG_TON=" + totalStock
+                                + "|CLIENT_DANG_KET_NOI=" + activeClients.get()
+                                + "|LUONG=" + clientThread);
+                    } else if (("LIST_PRODUCT".equals(command) || "LIST_TOUR".equals(command))
+                            && parts.length == 1) {
+                        List<SanPham> products = sanPhamRepository == null
+                                ? List.of()
+                                : sanPhamRepository.findByDangKinhDoanhTrue();
+                        String danhSach = products.stream()
+                                .map(ClientHandler::formatProduct)
+                                .reduce((a, b) -> a + " ; " + b)
+                                .orElse("Chưa có sản phẩm.");
+                        writer.println("LIST_PRODUCT|" + danhSach);
+                    } else if ("LOW_STOCK".equals(command) || "LOW_SEAT".equals(command)) {
+                        if (parts.length != 2) {
+                            writer.println("LOI Cu phap LOW_STOCK <nguong>");
+                            continue;
+                        }
+                        int nguong = Integer.parseInt(parts[1]);
+                        if (nguong < 0 || nguong > 10000) {
+                            writer.println("LOI Nguong phai trong khoang 0 den 10000");
+                            continue;
+                        }
+                        List<SanPham> products = sanPhamRepository == null
+                                ? List.of()
+                                : sanPhamRepository.findByDangKinhDoanhTrue().stream()
+                                        .filter(sp -> sp.getSoLuong() <= nguong)
+                                        .toList();
+                        String danhSach = products.stream()
+                                .map(ClientHandler::formatProduct)
+                                .reduce((a, b) -> a + " ; " + b)
+                                .orElse("Không có sản phẩm dưới ngưỡng.");
+                        writer.println("LOW_STOCK|" + danhSach);
+                    } else if ("TRA_CUU".equals(command)) {
                             if (parts.length != 2) {
                                 writer.println("LOI Cu phap TRA_CUU <maSanPham>");
                                 continue;
@@ -127,11 +187,13 @@ public class TraCuuKhoServer {
                             }
                             try {
                                 tonKhoService.truTonKho(maSP, soLuong);
-                                writer.println("MUA_THANH_CONG SP=" + maSP + " SL=" + soLuong);
+                                writer.println("MUA_THANH_CONG SP=" + maSP + " SL=" + soLuong
+                                        + " TON=" + tonKhoService.getTonKho(maSP) + " LUONG=" + clientThread);
                             } catch (TonKhoKhongDuException e) {
-                                writer.println("MUA_THAT_BAI " + e.getMessage());
+                                writer.println("MUA_THAT_BAI TON=" + tonKhoService.getTonKho(maSP)
+                                        + " LUONG=" + clientThread + " " + e.getMessage());
                             }
-                        } else if ("THOAT".equals(command) && parts.length == 1) {
+                        } else if (("THOAT".equals(command) || "QUIT".equals(command)) && parts.length == 1) {
                             writer.println("TAM_BIET");
                             break;
                         } else {
@@ -148,11 +210,23 @@ public class TraCuuKhoServer {
             } catch (Exception e) {
                 System.err.println("[" + clientThread + "] Loi xu ly client: " + e.getMessage());
             } finally {
+                activeClients.decrementAndGet();
                 try {
                     socket.close();
                 } catch (Exception ignored) {
                 }
             }
+        }
+
+        private static String formatProduct(SanPham product) {
+            return "ma=" + product.getMaSanPham()
+                    + ", ten=\"" + product.getTenSanPham() + "\""
+                    + ", model=" + product.getMaModel()
+                    + ", thuongHieu=" + product.getThuongHieu()
+                    + ", gia=" + product.getDonGia().toPlainString()
+                    + ", ton=" + product.getSoLuong()
+                    + ", mucTonToiThieu=" + product.getMucTonToiThieu()
+                    + ", baoHanhThang=" + product.getThoiGianBaoHanh();
         }
     }
 }
