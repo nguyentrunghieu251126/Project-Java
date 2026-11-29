@@ -43,14 +43,14 @@
         </p>
         <div class="error-actions">
           <a
-            sec:authorize="hasAnyRole('QUAN_TRI','NHAN_VIEN_KHO','NHAN_VIEN_GIAO_HANG')"
+            sec:authorize="hasAnyRole('QUAN_TRI','NHAN_VIEN_KHO','NHAN_VIEN_GIAO_HANG','NHAN_VIEN_BAO_HANH')"
             class="error-button error-button-primary"
             th:href="@{/admin}"
             href="/admin"
             ><i class="bi bi-speedometer2" aria-hidden="true"></i> Về trang quản trị</a
           >
           <a
-            sec:authorize="!hasAnyRole('QUAN_TRI','NHAN_VIEN_KHO','NHAN_VIEN_GIAO_HANG')"
+            sec:authorize="!hasAnyRole('QUAN_TRI','NHAN_VIEN_KHO','NHAN_VIEN_GIAO_HANG','NHAN_VIEN_BAO_HANH')"
             class="error-button error-button-primary"
             th:href="@{/}"
             href="/"
